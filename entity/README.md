@@ -15,7 +15,7 @@
 
 | 文件 | 条目 | 内容 | 可用直链 |
 |---|---:|---|---|
-| [`ship_names.json`](ship_names.json) | 930 | 舰娘编号 → 五服名字（EN/CN/JP/KR/TW） | — |
+| [`ship_names.json`](ship_names.json) | 931 | 舰娘编号 → 五服名字（EN/CN/JP/KR/TW） | — |
 | [`bgm.json`](bgm.json) | 604 | BGM 元数据：标题、时长、码率、直链 | link 598/604 |
 | [`bgm_link.json`](bgm_link.json) | 598 | BGM 名 → 音频直链 | link 598/598 |
 | [`equipment.json`](equipment.json) | 937 | 装备：名字、描述、稀有度、属性、技能、图标 | icon 937/937 |
