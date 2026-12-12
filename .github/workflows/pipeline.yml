@@ -17,6 +17,12 @@ on:
         description: "只跑指定分片，逗号分隔，留空为全部"
         required: false
         default: ""
+      cleanup:
+        description: "先删除 HF 上的旧版布局（index/shared/state/ui/world/entity 旧文件/README）"
+        required: false
+        default: "false"
+        type: choice
+        options: ["true", "false"]
   schedule:
     # 每天 UTC 16:00 = 北京时间 00:00
     - cron: "0 16 * * *"
@@ -170,6 +176,36 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install azlassets huggingface_hub pillow
+
+      - name: Remove legacy layout
+        if: inputs.cleanup == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python src/scripts/publish.py \
+            --delete "index/**" \
+            --delete "shared/**" \
+            --delete "state/**" \
+            --delete "ui/**" \
+            --delete "world/**" \
+            --delete "entity/README.md" \
+            --delete "entity/bgm.json" \
+            --delete "entity/bgm_link.json" \
+            --delete "entity/equipment.json" \
+            --delete "entity/equipment_icon.json" \
+            --delete "entity/equipment_skill.json" \
+            --delete "entity/meowfficer*.json" \
+            --delete "entity/ship_names.json" \
+            --delete "entity/ship_skin.json" \
+            --delete "entity/ship_skin_list.json" \
+            --delete "entity/skill.json" \
+            --delete "entity/skill_icon.json" \
+            --delete "entity/skin.json" \
+            --delete "entity/skin_list.json" \
+            --delete "entity/voiceline.json" \
+            --delete "entity/voicelink.json" \
+            --delete "README.md" \
+            --message "Remove legacy layout"
 
       - name: Download manifests from the dataset
         env:

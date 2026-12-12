@@ -13,7 +13,8 @@ import os
 import time
 from pathlib import Path
 
-from huggingface_hub import CommitOperationAdd, HfApi, hf_hub_download
+from huggingface_hub import (CommitOperationAdd, CommitOperationDelete,
+                             HfApi, hf_hub_download)
 
 BATCH_SIZE = 1500
 
@@ -148,6 +149,8 @@ def main() -> int:
     parser.add_argument("--index-path", default="", help="索引在仓库内的路径")
     parser.add_argument("--state-dir", default="", help="ClientAssets/<CLIENT> 目录")
     parser.add_argument("--state-path", default="", help="state 在仓库内的路径")
+    parser.add_argument("--delete", action="append", default=[],
+                        help="删除旧版路径/通配（可重复，如 index/ entity/*.json）")
     parser.add_argument("--message", default="Update assets")
     parser.add_argument(
         "--skip-existing",
@@ -166,6 +169,14 @@ def main() -> int:
     ensure_lfs_rules(api, args.repo_id)
 
     operations = []
+
+    if args.delete:
+        # legacy layout removal; delete_files matches globs against the repo
+        # tree so every matching path goes in one commit
+        api.delete_files(repo_id=args.repo_id, repo_type="dataset",
+                         path_patterns=args.delete,
+                         commit_message="Remove legacy layout")
+        print(f"deleted legacy paths: {args.delete}")
 
     if args.manifest:
         dataset_root = Path(args.dataset_dir or "dataset")
