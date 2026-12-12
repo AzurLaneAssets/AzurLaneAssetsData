@@ -50,16 +50,38 @@ def ensure_lfs_rules(api: HfApi, repo_id: str) -> None:
     merged = "\n".join(missing) + "\n" + current
     staging = Path("gitattributes.tmp")
     staging.write_text(merged, encoding="utf-8", newline="\n")
-    api.create_commit(
-        repo_id=repo_id,
-        repo_type="dataset",
-        operations=[
-            CommitOperationAdd(path_or_fileobj=str(staging), path_in_repo=".gitattributes")
-        ],
-        commit_message="Declare LFS rules for binary asset types",
-    )
+    commit_with_retry(api, repo_id, [
+        CommitOperationAdd(path_or_fileobj=str(staging), path_in_repo=".gitattributes")
+    ], "Declare LFS rules for binary asset types")
     staging.unlink(missing_ok=True)
     print(f"gitattributes: added {len(missing)} rule(s)")
+
+
+def commit_with_retry(api: HfApi, repo_id: str, operations: list,
+                      commit_message: str, attempts: int = 6):
+    """create_commit with backoff for races between parallel shard jobs.
+
+    Ten shard jobs commit to the same dataset branch concurrently; HF's
+    optimistic concurrency rejects interleaved revisions with a generic
+    BadRequest, and the free-tier quota can throttle bursts as well.
+    """
+    import random
+    from huggingface_hub.errors import HfHubHTTPError
+    for attempt in range(1, attempts + 1):
+        try:
+            return api.create_commit(
+                repo_id=repo_id,
+                repo_type="dataset",
+                operations=operations,
+                commit_message=commit_message,
+            )
+        except Exception as error:  # noqa: BLE001
+            if attempt == attempts:
+                raise
+            wait = min(60 * attempt, 180) + random.uniform(0, 15)
+            print(f"commit rejected ({type(error).__name__}: {str(error)[:120]}), "
+                  f"retry {attempt}/{attempts - 1} in {wait:.0f}s", flush=True)
+            time.sleep(wait)
 
 
 def list_existing(api: HfApi, repo_id: str, prefix: str) -> set[str]:
@@ -193,12 +215,10 @@ def main() -> int:
                     victims.append(item.path)
         if victims:
             for i in range(0, len(victims), 500):
-                api.create_commit(
-                    args.repo_id, repo_type="dataset",
-                    operations=[CommitOperationDelete(p) for p in victims[i:i + 500]],
-                    commit_message="Remove legacy layout",
-                )
-            print(f"deleted {len(victims)} legacy path(s): {victims[:10]}...")
+                commit_with_retry(api, args.repo_id,
+                                  [CommitOperationDelete(p) for p in victims[i:i + 500]],
+                                  "Remove legacy layout")
+            print(f"deleted {len(victims)} legacy path(s): {victims[:10]}...", flush=True)
         else:
             print("no legacy paths matched")
 
@@ -249,25 +269,8 @@ def main() -> int:
     for index in range(batches):
         batch = operations[index * BATCH_SIZE : (index + 1) * BATCH_SIZE]
         message = args.message if batches == 1 else f"{args.message} [{index + 1}/{batches}]"
-        for attempt in range(8):
-            try:
-                api.create_commit(
-                    repo_id=args.repo_id,
-                    repo_type="dataset",
-                    operations=batch,
-                    commit_message=message,
-                )
-                break
-            except Exception as error:  # noqa: BLE001
-                status = getattr(getattr(error, "response", None), "status_code", None)
-                if status not in (429, 500, 502, 503, 504) or attempt == 7:
-                    raise
-                # 128 commits/hour is the hard ceiling; several shards can hit it
-                # at the same time, so wait the window out instead of failing.
-                wait = 60 * (attempt + 1)
-                print(f"  commit rejected ({status}), retrying in {wait}s", flush=True)
-                time.sleep(wait)
-        print(f"committed batch {index + 1}/{batches} ({len(batch)} files)")
+        commit_with_retry(api, args.repo_id, batch, message)
+        print(f"committed batch {index + 1}/{batches} ({len(batch)} files)", flush=True)
 
     print(f"published {total} files in {batches} commit(s)")
     return 0
