@@ -124,6 +124,11 @@ jobs:
           find "ClientAssets/${{ matrix.client }}/AssetBundles" -type f 2>/dev/null | wc -l
           du -sh "ClientAssets/${{ matrix.client }}" 2>/dev/null || true
 
+      - name: Fetch config tables
+        run: |
+          # export_unity resolves ship/skin/equipment names from the Lua tables
+          python src/scripts/fetch_configs.py
+
       - name: Export assets
         if: matrix.shard != 'audio-cv-a' && matrix.shard != 'audio-cv-b' && matrix.shard != 'audio-main'
         run: |

@@ -354,7 +354,7 @@ def main(argv=None) -> int:
         stale.unlink(missing_ok=True)
     if not bundles:
         print("no cue bundles to export")
-        return 1
+        return 0
 
     router = Router(args.client, out_root)
 

@@ -328,12 +328,28 @@ def main(argv=None) -> int:
     apk_names: set[str] = set()
 
     def ensure_apk():
-        nonlocal apk, apk_names
-        if apk is None and apk_url:
+        """Open the APK fallback if the gate URL points at a real zip.
+
+        Yostar servers return the Play Store page here, so a non-zip
+        response simply disables the fallback (CDN-only mode).
+        """
+        nonlocal apk, apk_names, apk_url
+        if apk is not None or not apk_url:
+            return
+        try:
+            head = http_get(apk_url, rng=(0, 3))
+            if head[:2] != b"PK":
+                print(f"APK fallback unavailable: {apk_url} is not a zip "
+                      f"(first bytes {head!r}); staying CDN-only", flush=True)
+                apk_url = ""
+                return
             index = ApkIndex(apk_url)
             print(f"indexing APK {apk_url} ({index.size / 1e9:.2f} GB, central directory via ranges)...", flush=True)
             apk = index
             apk_names = set(index.names())
+        except Exception as error:  # noqa: BLE001
+            print(f"APK fallback failed ({error}); staying CDN-only", flush=True)
+            apk_url = ""
 
     cdn_ok = apk_ok = skipped = failed = 0
     for i, (path, (size, md5)) in enumerate(sorted(rows.items()), 1):

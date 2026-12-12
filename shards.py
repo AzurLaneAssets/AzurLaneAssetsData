@@ -32,8 +32,8 @@ def _letter_prefixes(a: str, b: str) -> list[str]:
 
 
 def _cv_prefixes(lo: int, hi: int) -> list[str]:
-    """First-digit prefixes for cue/cv-<gid> bundles with gid in [lo, hi)."""
-    return [f"cue/cv-{d}" for d in range(lo // 10000, hi // 10000)]
+    """Raw-path prefixes for cue/cv-<gid> bundles with gid in [lo, hi)."""
+    return [f"cue/cv-{d}*" for d in range(lo // 10000, hi // 10000)]
 
 
 # (shard name, include prefixes, hash types)
@@ -49,8 +49,8 @@ SHIP_SHARDS: list[tuple[str, list[str], list[str]]] = [
 ]
 
 AUDIO_SHARDS: list[tuple[str, list[str], list[str]]] = [
-    ("audio-main", ["cue/bgm-", "cue/sfx_", "cue/dorm3d_", "cue/drom3d_",
-                    "cue/tianlangxing", "cue/tianlang", "cue/nengdai"], ["az"]),
+    ("audio-main", ["cue/bgm-*", "cue/sfx_*", "cue/dorm3d_*", "cue/drom3d_*",
+                    "cue/tianlangxing*", "cue/tianlang*", "cue/nengdai*"], ["az"]),
     ("audio-cv-a", _cv_prefixes(10000, 40000), ["cv"]),   # gids 1xxxx-3xxxx
     ("audio-cv-b", _cv_prefixes(40000, 100000), ["cv"]),  # gids 4xxxx-9xxxx
 ]
