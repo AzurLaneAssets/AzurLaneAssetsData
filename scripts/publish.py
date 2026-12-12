@@ -9,6 +9,7 @@ everything and issues batched ``create_commit`` calls instead.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import time
@@ -172,12 +173,28 @@ def main() -> int:
     operations = []
 
     if args.delete:
-        # legacy layout removal; delete_files matches globs against the repo
-        # tree so every matching path goes in one commit
-        api.delete_files(repo_id=args.repo_id, repo_type="dataset",
-                         path_patterns=args.delete,
-                         commit_message="Remove legacy layout")
-        print(f"deleted legacy paths: {args.delete}")
+        # legacy layout removal: expand globs against the repo tree, then
+        # delete every matching path in one commit (portable across
+        # huggingface_hub versions)
+        victims: list[str] = []
+        for pattern in args.delete:
+            prefix = pattern.split("*")[0].split("?")[0]
+            for item in api.list_repo_tree(args.repo_id, repo_type="dataset",
+                                           path_in_repo=prefix, recursive=True):
+                if getattr(item, "size", None) is None:
+                    continue  # folders are removed implicitly with their files
+                if fnmatch.fnmatch(item.path, pattern) or item.path == pattern:
+                    victims.append(item.path)
+        if victims:
+            for i in range(0, len(victims), 500):
+                api.create_commit(
+                    args.repo_id, repo_type="dataset",
+                    operations=[CommitOperationDelete(p) for p in victims[i:i + 500]],
+                    commit_message="Remove legacy layout",
+                )
+            print(f"deleted {len(victims)} legacy path(s): {victims[:10]}...")
+        else:
+            print("no legacy paths matched")
 
     if args.manifest:
         dataset_root = Path(args.dataset_dir or "dataset")
