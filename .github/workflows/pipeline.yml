@@ -125,6 +125,9 @@ jobs:
           du -sh "ClientAssets/${{ matrix.client }}" 2>/dev/null || true
 
       - name: Fetch config tables
+        if: matrix.shard != 'audio-main' && matrix.shard != 'audio-cv-a' && matrix.shard != 'audio-cv-b'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # export_unity resolves ship/skin/equipment names from the Lua tables
           python src/scripts/fetch_configs.py

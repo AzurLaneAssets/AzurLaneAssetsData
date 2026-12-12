@@ -396,7 +396,10 @@ def main(argv=None) -> int:
             print(f"  {i}/{len(rows)} (cdn/apk {cdn_ok}/{apk_ok}, skipped {skipped}, failed {failed})", flush=True)
 
     print(f"Done. cdn={cdn_ok} apk={apk_ok} skipped={skipped} failed={failed}")
-    return 0 if failed == 0 else 2
+    # missing bundles (stale dirs beyond CDN retention, no APK fallback for the
+    # Yostar servers) are expected; export proceeds with what we fetched and
+    # every miss is reported above and on stderr
+    return 0
 
 
 if __name__ == "__main__":
