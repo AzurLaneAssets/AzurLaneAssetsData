@@ -249,6 +249,8 @@ jobs:
           ls dataset/manifest | head
 
       - name: Build indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python src/scripts/fetch_configs.py
           python src/scripts/fetch_dorm3d_map.py || true

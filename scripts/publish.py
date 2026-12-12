@@ -202,11 +202,13 @@ def main() -> int:
         for pattern in args.delete:
             prefix = pattern.split("*")[0].split("?")[0]
             try:
-                found = api.list_repo_tree(args.repo_id, repo_type="dataset",
-                                           path_in_repo=prefix, recursive=True)
+                # list() forces consumption inside the try: a missing path
+                # raises only when the generator is first iterated
+                found = list(api.list_repo_tree(args.repo_id, repo_type="dataset",
+                                                path_in_repo=prefix, recursive=True))
             except Exception as error:  # noqa: BLE001
                 # path may already be gone (404) or unreachable; skip it
-                print(f"skip pattern {pattern}: {error}")
+                print(f"skip pattern {pattern}: {error}", flush=True)
                 continue
             for item in found:
                 if getattr(item, "size", None) is None:
