@@ -23,8 +23,12 @@ CLIENTS = ["EN", "CN", "JP", "KR", "TW"]
 
 
 def _letter_prefixes(a: str, b: str) -> list[str]:
-    """Path prefixes for a first-letter range of painting stems."""
-    return [f"painting/{chr(c)}" for c in range(ord(a), ord(b) + 1)]
+    """Raw-path prefixes for a first-letter range of painting stems.
+
+    The trailing ``*`` marks boundary-free prefix matching in
+    fetch_assets.py (stems like ``adaerbote`` contain no separator).
+    """
+    return [f"painting/{chr(c)}*" for c in range(ord(a), ord(b) + 1)]
 
 
 def _cv_prefixes(lo: int, hi: int) -> list[str]:

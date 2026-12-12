@@ -477,7 +477,7 @@ def main(argv=None) -> int:
     manifest_path = manifest_dir / f"{args.client}-{Path(asset_root).name}.jsonl"
     failures_path = failures_dir / f"{args.client}-{Path(asset_root).name}.jsonl"
 
-    include = [item.strip() for item in args.include.split(",") if item.strip()] or None
+    include = [item.strip().rstrip("*") for item in args.include.split(",") if item.strip()] or None
     bundles = list(iter_bundles(asset_root, include))
     if not bundles:
         print("No bundles matched the filter.", flush=True)

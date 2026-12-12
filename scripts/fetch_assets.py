@@ -306,10 +306,19 @@ def main(argv=None) -> int:
 
     if wanted:
         def wanted_match(path: str) -> bool:
-            return any(
-                path == w or path.startswith(w + "/") or path.startswith(w + ".")
-                for w in wanted
-            )
+            for w in wanted:
+                raw = w.endswith("*")
+                w2 = w.rstrip("*")
+                if not w2:
+                    continue
+                if path == w2:
+                    return True
+                if raw:
+                    if path.startswith(w2):
+                        return True
+                elif path.startswith(w2 + "/") or path.startswith(w2 + "."):
+                    return True
+            return False
         rows = {p: m for p, m in rows.items() if wanted_match(p)}
     if args.limit:
         rows = dict(sorted(rows.items())[: args.limit])
