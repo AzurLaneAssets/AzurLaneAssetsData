@@ -179,8 +179,14 @@ def main() -> int:
         victims: list[str] = []
         for pattern in args.delete:
             prefix = pattern.split("*")[0].split("?")[0]
-            for item in api.list_repo_tree(args.repo_id, repo_type="dataset",
-                                           path_in_repo=prefix, recursive=True):
+            try:
+                found = api.list_repo_tree(args.repo_id, repo_type="dataset",
+                                           path_in_repo=prefix, recursive=True)
+            except Exception as error:  # noqa: BLE001
+                # path may already be gone (404) or unreachable; skip it
+                print(f"skip pattern {pattern}: {error}")
+                continue
+            for item in found:
                 if getattr(item, "size", None) is None:
                     continue  # folders are removed implicitly with their files
                 if fnmatch.fnmatch(item.path, pattern) or item.path == pattern:

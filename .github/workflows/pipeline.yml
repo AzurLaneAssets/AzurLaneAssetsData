@@ -184,6 +184,7 @@ jobs:
       - name: Delete legacy paths
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          PYTHONUNBUFFERED: "1"
         run: |
           python src/scripts/publish.py \
             --delete "index/**" \
