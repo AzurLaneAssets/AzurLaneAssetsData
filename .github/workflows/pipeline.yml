@@ -162,12 +162,11 @@ jobs:
             --dataset-dir dataset \
             --message "Sync ${{ matrix.client }} ${{ matrix.shard }}"
 
-  indexes:
-    # Runs after every shard: builds the entity-keyed JSON indexes from the
-    # manifests and publishes them under entity/<CLIENT>/.
-    name: Build entity indexes
-    needs: [run]
-    if: always() && !cancelled()
+  cleanup:
+    # One-shot removal of the pre-v3 layout (runs immediately, in parallel
+    # with the shard jobs, when dispatched with cleanup=true).
+    name: Remove legacy layout
+    if: inputs.cleanup == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch source
@@ -180,12 +179,9 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install azlassets huggingface_hub pillow
+        run: pip install huggingface_hub
 
-      - name: Remove legacy layout
-        if: inputs.cleanup == 'true'
+      - name: Delete legacy paths
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
@@ -213,6 +209,28 @@ jobs:
             --delete "entity/voicelink.json" \
             --delete "README.md" \
             --message "Remove legacy layout"
+
+  indexes:
+    # Runs after every shard: builds the entity-keyed JSON indexes from the
+    # manifests and publishes them under entity/<CLIENT>/.
+    name: Build entity indexes
+    needs: [run]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch source
+        run: |
+          curl -sSL "https://codeload.github.com/${{ github.repository }}/tar.gz/refs/heads/main" -o src.tar.gz
+          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install azlassets huggingface_hub pillow
 
       - name: Download manifests from the dataset
         env:
