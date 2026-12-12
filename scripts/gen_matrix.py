@@ -1,8 +1,13 @@
 """Emit the GitHub Actions job matrix for a given run mode.
 
-Prints a JSON array of shard entries. ``run_mode`` selects which tag groups
-participate, so a patch run never re-downloads the directories that already
-went through the first pass.
+Prints a JSON array of shard entries built from :mod:`shards`. Run modes:
+
+* ``unity`` — art shards (painting/icons/chibi/equipment/scene);
+* ``audio`` — audio shards (bgm/sfx/dorm3d/cv);
+* ``full``  — both.
+
+Every shard exports into the shared v3 dataset tree, so shards carry no
+per-shard output directory.
 """
 
 from __future__ import annotations
@@ -17,16 +22,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shards import ALL_SHARDS
 
 MODES = {
-    "core": {"core"},
-    "patch": {"patch"},
+    "unity": {"unity"},
     "audio": {"audio"},
-    "full": {"core", "patch", "audio"},
+    "full": {"unity", "audio"},
 }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", default="patch", choices=sorted(MODES))
+    parser.add_argument("--mode", default="full", choices=sorted(MODES))
     parser.add_argument("--client", default="", help="限单个服务器，留空为全部")
     parser.add_argument("--shard", default="", help="只跑指定分片，逗号分隔")
     args = parser.parse_args()
@@ -37,19 +41,18 @@ def main() -> int:
 
     entries = []
     for shard in ALL_SHARDS:
-        if not (set(shard["tags"]) & wanted):
+        if shard["kind"] not in wanted:
             continue
         if client and shard["client"] != client:
             continue
         if only and shard["shard"] not in only:
             continue
-        entries.append(
-            {
-                "shard": shard["shard"],
-                "client": shard["client"],
-                "out": shard["out"],
-            }
-        )
+        entries.append({
+            "shard": shard["shard"],
+            "client": shard["client"],
+            "dirs": ",".join(shard["dirs"]),
+            "types": ",".join(shard["types"]),
+        })
 
     print(json.dumps(entries, ensure_ascii=False))
     return 0

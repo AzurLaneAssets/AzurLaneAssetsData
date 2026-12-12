@@ -13,3 +13,7 @@ node_modules/
 __pycache__/
 *.pyc
 tmp*/
+.tmp/
+state/
+dataset/
+.tmp_deps.py

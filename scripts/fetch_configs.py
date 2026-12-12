@@ -1,18 +1,16 @@
-"""Fetch the generated Lua config tables for all five servers.
+"""Fetch Lua config tables for all five servers via gh CLI (blob API).
 
-Source: AzurLaneTools/AzurLaneLuaScripts, which is refreshed on every patch.
-The files are plain generated Lua tables, so `lua_tables.py` can read them
-without a Lua runtime.
+Bypasses the machine's broken git/schannel TLS; gh's transport works.
+Only the tables v3 actually needs — commander tables dropped.
 """
-
 from __future__ import annotations
 
-import argparse
-import time
-import urllib.request
+import base64
+import json
+import subprocess
 from pathlib import Path
 
-BASE = "https://raw.githubusercontent.com/AzurLaneTools/AzurLaneLuaScripts/main"
+REPO = "AzurLaneTools/AzurLaneLuaScripts"
 CLIENTS = ("EN", "CN", "JP", "KR", "TW")
 FILES = (
     "sharecfgdata/ship_data_statistics.lua",
@@ -20,42 +18,39 @@ FILES = (
     "sharecfgdata/equip_data_statistics.lua",
     "sharecfgdata/equip_data_template.lua",
     "sharecfg/skill_data_template.lua",
-    "sharecfg/commander_data_template.lua",
-    "sharecfg/commander_skill_template.lua",
-    "sharecfg/commander_ability_template.lua",
-    "sharecfg/commander_ability_group.lua",
+)
+# UR/研究舰的皮肤在 20 个分表里（主表只有一部分）
+SKIN_SUBLIST = tuple(
+    f"sharecfg/ship_skin_template_sublist/ship_skin_template_{i}.lua"
+    for i in range(1, 21)
 )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default="config_cache")
-    parser.add_argument("--clients", default=",".join(CLIENTS))
-    args = parser.parse_args()
+def gh_json(path: str) -> dict:
+    r = subprocess.run(["gh", "api", f"repos/{REPO}/contents/{path}"],
+                       capture_output=True, text=True, encoding="utf-8")
+    if r.returncode != 0:
+        raise RuntimeError(f"gh api {path}: {r.stderr.strip()[:200]}")
+    return json.loads(r.stdout)
 
-    out = Path(args.out)
-    for client in args.clients.split(","):
-        target = out / client
-        target.mkdir(parents=True, exist_ok=True)
-        for rel in FILES:
-            dest = target / Path(rel).name
-            if dest.is_file() and dest.stat().st_size > 100:
+
+def main() -> int:
+    for client in CLIENTS:
+        outdir = Path("config_cache") / client
+        outdir.mkdir(parents=True, exist_ok=True)
+        for rel in FILES + SKIN_SUBLIST:
+            dest = outdir / Path(rel).name
+            if dest.is_file() and dest.stat().st_size > 1000:
+                print(f"{client}/{Path(rel).name}: cached")
                 continue
-            url = f"{BASE}/{client}/{rel}"
-            for attempt in range(4):
-                try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "azl-index-builder"})
-                    data = urllib.request.urlopen(req, timeout=180).read()
-                    if len(data) < 100:
-                        raise ValueError("empty response")
-                    dest.write_bytes(data)
-                    break
-                except Exception as error:  # noqa: BLE001
-                    if attempt == 3:
-                        print(f"FAILED {client}/{rel}: {error}")
-                    else:
-                        time.sleep(2 + attempt * 3)
-            print(f"{client}/{Path(rel).name}: {dest.stat().st_size if dest.is_file() else 0} bytes")
+            meta = gh_json(f"{client}/{rel}")
+            sha = meta["sha"]
+            r = subprocess.run(["gh", "api", f"repos/{REPO}/git/blobs/{sha}"],
+                               capture_output=True, text=True, encoding="utf-8")
+            blob = json.loads(r.stdout)
+            data = base64.b64decode(blob["content"])
+            dest.write_bytes(data)
+            print(f"{client}/{Path(rel).name}: {len(data)} bytes")
     return 0
 
 

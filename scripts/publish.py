@@ -77,10 +77,13 @@ def list_existing(api: HfApi, repo_id: str, prefix: str) -> set[str]:
     return existing
 
 
-def gather(
-    root: Path, prefix: str, skip_assetbundles: bool = False, existing: set[str] | None = None
-):
-    """Collect upload operations for every file under ``root``."""
+def gather(root: Path, prefix: str, skip_assetbundles: bool = False,
+           existing: set[str] | None = None, only: set[str] | None = None):
+    """Collect upload operations for every file under ``root``.
+
+    ``only`` restricts the upload to exact repo paths (manifest-first mode:
+    each shard publishes exactly the files its manifest lists).
+    """
     operations = []
     if not root.exists():
         return operations
@@ -90,7 +93,9 @@ def gather(
         rel = path.relative_to(root).as_posix()
         if skip_assetbundles and rel.startswith("AssetBundles/"):
             continue
-        target = f"{prefix}/{rel}"
+        if only is not None and rel not in only:
+            continue
+        target = f"{prefix}/{rel}" if prefix else rel
         if existing is not None and target in existing:
             continue
         operations.append(
@@ -102,12 +107,44 @@ def gather(
     return operations
 
 
+def manifest_paths(manifest_files: list[Path]) -> set[str]:
+    """Union of ``out`` paths plus the manifest/failure files themselves."""
+    out: set[str] = set()
+    for manifest in manifest_files:
+        out.add(manifest.as_posix())
+        failures = Path(str(manifest).replace("manifest", "failures"))
+        if failures.is_file():
+            out.add(failures.as_posix())
+        if not manifest.is_file():
+            continue
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            out_path = entry.get("out")
+            if out_path:
+                out.add(out_path.replace("\\", "/"))
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-id", default="w3cww/AzurLaneData")
-    parser.add_argument("--assets-dir", default="", help="导出目录")
+    parser.add_argument("--assets-dir", default="", help="导出目录（整目录上传模式）")
     parser.add_argument("--assets-path", default="", help="仓库内目标目录")
-    parser.add_argument("--index-file", default="", help="索引 JSON 文件")
+    parser.add_argument("--manifest", action="append", default=[],
+                        help="manifest jsonl（manifest-first 模式，可重复）")
+    parser.add_argument("--dataset-dir", default="",
+                        help="manifest-first 模式的数据集根目录（默认 dataset/）")
+    parser.add_argument("--entity-dir", default="",
+                        help="entity 索引目录（整目录上传）")
+    parser.add_argument("--entity-path", default="entity",
+                        help="entity 索引在仓库内的路径")
+    parser.add_argument("--index-file", default="", help="单个索引 JSON 文件")
     parser.add_argument("--index-path", default="", help="索引在仓库内的路径")
     parser.add_argument("--state-dir", default="", help="ClientAssets/<CLIENT> 目录")
     parser.add_argument("--state-path", default="", help="state 在仓库内的路径")
@@ -130,6 +167,12 @@ def main() -> int:
 
     operations = []
 
+    if args.manifest:
+        dataset_root = Path(args.dataset_dir or "dataset")
+        only = manifest_paths([Path(p) for p in args.manifest])
+        print(f"manifest-first: {len(only)} files listed")
+        operations += gather(dataset_root, "", existing=None, only=only)
+
     if args.assets_dir and args.assets_path:
         prefix = args.assets_path.rstrip("/")
         existing = list_existing(api, args.repo_id, prefix) if args.skip_existing else None
@@ -138,6 +181,11 @@ def main() -> int:
         asset_ops = gather(Path(args.assets_dir), prefix, existing=existing)
         print(f"assets: {len(asset_ops)} new files -> {args.assets_path}")
         operations += asset_ops
+
+    if args.entity_dir:
+        prefix = args.entity_path.rstrip("/")
+        operations += gather(Path(args.entity_dir), prefix)
+        print(f"entity: -> {args.entity_path}")
 
     if args.index_file and args.index_path:
         index_path = Path(args.index_file)

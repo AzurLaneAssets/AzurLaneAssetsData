@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "core(首轮已覆盖) / patch(补齐缺的目录) / audio(音频) / full(全部)"
+        description: "unity(美术分片) / audio(音频分片) / full(全部)"
         required: true
-        default: "patch"
+        default: "full"
         type: choice
-        options: [patch, core, audio, full]
+        options: [full, unity, audio]
       client:
         description: "只跑单个服务器 EN/CN/JP/KR/TW，留空为全部"
         required: false
@@ -48,7 +48,7 @@ jobs:
         id: gen
         working-directory: src
         env:
-          MODE: ${{ inputs.mode || 'patch' }}
+          MODE: ${{ inputs.mode || 'full' }}
           CLIENT: ${{ inputs.client }}
           SHARD: ${{ inputs.shard }}
         run: |
@@ -80,17 +80,10 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install azlassets huggingface_hub pillow tomli-w
-
-      - name: Install Spine renderer
-        if: matrix.shard == 'shared-char'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libcairo2-dev libpango1.0-dev libjpeg-dev librsvg2-dev
-          npm install --prefix src --no-audit --no-fund
+          pip install azlassets huggingface_hub pillow
 
       - name: Install vgmstream
-        if: matrix.shard == 'shared-audio'
+        if: matrix.shard == 'audio-cv-a' || matrix.shard == 'audio-cv-b' || matrix.shard == 'audio-main'
         run: |
           # cue/ bundles are CRI ACB containers, not Unity assets; vgmstream is
           # the only thing that reads them directly.
@@ -99,8 +92,6 @@ jobs:
           unzip -o -q "$RUNNER_TEMP/vgmstream.zip" -d "$RUNNER_TEMP/vgmstream"
           chmod +x "$RUNNER_TEMP/vgmstream/vgmstream-cli"
           echo "$RUNNER_TEMP/vgmstream" >> "$GITHUB_PATH"
-          # Print the first lines of output so a missing shared library is visible
-          # in the log instead of being swallowed.
           "$RUNNER_TEMP/vgmstream/vgmstream-cli" 2>&1 | head -5 || true
           if ! command -v ffmpeg > /dev/null 2>&1; then
             sudo apt-get update -qq
@@ -113,85 +104,98 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
           df -h /
 
-      - name: Restore state
-        continue-on-error: true
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          python src/scripts/restore_state.py \
-            --client "${{ matrix.client }}" \
-            --shard "${{ matrix.shard }}" \
-            --target "ClientAssets/${{ matrix.client }}"
-
-      - name: Reset hash state so the download is complete
-        run: |
-          # azl only fetches bundles classified as New or Changed. Every runner
-          # starts without the bundles and restores `hashes*.csv` from the
-          # dataset, so each bundle looks "Unchanged" and the shard quietly
-          # downloads only the subset recorded in an older difflog. Dropping the
-          # hash state forces a full download of whatever this shard covers.
-          rm -f "ClientAssets/${{ matrix.client }}"/hashes*.csv
-          rm -f "ClientAssets/${{ matrix.client }}"/version*.txt
-          rm -rf "ClientAssets/${{ matrix.client }}/difflog"
-
-      - name: Write azl config
-        run: |
-          python src/scripts/write_config.py \
-            --shard "${{ matrix.shard }}" \
-            --client "${{ matrix.client }}" \
-            --output config/userconfig.toml
-
       - name: Download bundles
+        # fetch_assets.py handshakes the game gate for fresh CDN lines and the
+        # version tokens, downloads every bundle matching the shard prefixes
+        # (CDN first, base-APK HTTP ranges as the fallback), and records the
+        # hash state under ClientAssets/<CLIENT>/.
         run: |
-          azl download "${{ matrix.client }}" --force-refresh --skip-unknown-version-error
-          echo "--- downloaded ---"
+          python src/scripts/fetch_assets.py \
+            --client "${{ matrix.client }}" \
+            --types "${{ matrix.types }}" \
+            --include "${{ matrix.dirs }}" \
+            --target "ClientAssets/${{ matrix.client }}"
           find "ClientAssets/${{ matrix.client }}/AssetBundles" -type f 2>/dev/null | wc -l
           du -sh "ClientAssets/${{ matrix.client }}" 2>/dev/null || true
 
       - name: Export assets
+        if: matrix.shard != 'audio-cv-a' && matrix.shard != 'audio-cv-b' && matrix.shard != 'audio-main'
         run: |
           SRC="ClientAssets/${{ matrix.client }}/AssetBundles"
           if [ ! -d "$SRC" ]; then
             echo "no bundles were downloaded; nothing to export"
             exit 0
           fi
-          python src/scripts/export_unity.py --source "$SRC" --output "Output/${{ matrix.client }}"
+          python src/scripts/export_unity.py \
+            --source "$SRC" --output dataset --client "${{ matrix.client }}" \
+            --include "${{ matrix.dirs }}" --workers 8
           df -h /
 
       - name: Export audio
-        if: matrix.shard == 'shared-audio'
+        if: matrix.shard == 'audio-cv-a' || matrix.shard == 'audio-cv-b' || matrix.shard == 'audio-main'
         run: |
           python src/scripts/export_audio.py \
             --source "ClientAssets/${{ matrix.client }}/AssetBundles" \
-            --output "Output/${{ matrix.client }}"
+            --output dataset --client "${{ matrix.client }}" \
+            --workers 8 --stream-threads 4
 
-      - name: Render Spine setup poses
-        # Only chibi rigs get a setup-pose render. Dynamic paintings are partial
-        # meshes that mostly fail to render (86 of 155), and the attempt is heavy
-        # enough to get the runner evicted, so their atlas + skel is the output.
-        if: matrix.shard == 'shared-char'
-        run: |
-          for i in $(seq 0 59); do
-            node src/scripts/render_spine.js "Output/${{ matrix.client }}" --skip $((i * 120)) --limit 120
-          done
-
-      - name: Build index
-        run: |
-          python src/scripts/build_index.py \
-            --source "Output/${{ matrix.client }}" \
-            --output "index/${{ matrix.client }}-${{ matrix.shard }}.json" \
-            --client "${{ matrix.client }}" \
-            --shard "${{ matrix.shard }}"
-      - name: Publish to HuggingFace
+      - name: Publish to HuggingFace (manifest-first)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python src/scripts/publish.py \
-            --assets-dir "Output/${{ matrix.client }}" \
-            --assets-path "${{ matrix.out }}" \
-            --index-file "index/${{ matrix.client }}-${{ matrix.shard }}.json" \
-            --index-path "index/${{ matrix.client }}-${{ matrix.shard }}.json" \
-            --state-dir "ClientAssets/${{ matrix.client }}" \
-            --state-path "state/${{ matrix.client }}/${{ matrix.shard }}" \
-            --skip-existing \
+            --manifest "dataset/manifest/${{ matrix.client }}-AssetBundles.jsonl" \
+            --manifest "dataset/manifest/${{ matrix.client }}-audio.jsonl" \
+            --dataset-dir dataset \
             --message "Sync ${{ matrix.client }} ${{ matrix.shard }}"
+
+  indexes:
+    # Runs after every shard: builds the entity-keyed JSON indexes from the
+    # manifests and publishes them under entity/<CLIENT>/.
+    name: Build entity indexes
+    needs: [run]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch source
+        run: |
+          curl -sSL "https://codeload.github.com/${{ github.repository }}/tar.gz/refs/heads/main" -o src.tar.gz
+          mkdir -p src && tar xzf src.tar.gz -C src --strip-components=1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install azlassets huggingface_hub pillow
+
+      - name: Download manifests from the dataset
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'EOF'
+          import os
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              "w3cww/AzurLaneData", repo_type="dataset", local_dir="dataset",
+              allow_patterns=["manifest/*", "failures/*"],
+              token=os.environ.get("HF_TOKEN"),
+          )
+          EOF
+          ls dataset/manifest | head
+
+      - name: Build indexes
+        run: |
+          python src/scripts/fetch_configs.py
+          python src/scripts/fetch_dorm3d_map.py || true
+          python src/scripts/build_indexes.py --dataset dataset --output entity
+
+      - name: Publish indexes
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python src/scripts/publish.py \
+            --entity-dir entity --entity-path entity \
+            --message "Update entity indexes"
