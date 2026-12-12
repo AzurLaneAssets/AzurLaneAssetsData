@@ -58,15 +58,15 @@ def ensure_lfs_rules(api: HfApi, repo_id: str) -> None:
 
 
 def commit_with_retry(api: HfApi, repo_id: str, operations: list,
-                      commit_message: str, attempts: int = 6):
+                      commit_message: str, attempts: int = 12):
     """create_commit with backoff for races between parallel shard jobs.
 
     Ten shard jobs commit to the same dataset branch concurrently; HF's
     optimistic concurrency rejects interleaved revisions with a generic
-    BadRequest, and the free-tier quota can throttle bursts as well.
+    BadRequest, and the free-tier quota (128 commits/hour) can throttle
+    bursts for up to a full window, so tolerate roughly an hour of waits.
     """
     import random
-    from huggingface_hub.errors import HfHubHTTPError
     for attempt in range(1, attempts + 1):
         try:
             return api.create_commit(
@@ -78,7 +78,7 @@ def commit_with_retry(api: HfApi, repo_id: str, operations: list,
         except Exception as error:  # noqa: BLE001
             if attempt == attempts:
                 raise
-            wait = min(60 * attempt, 180) + random.uniform(0, 15)
+            wait = min(120 * attempt, 600) + random.uniform(0, 30)
             print(f"commit rejected ({type(error).__name__}: {str(error)[:120]}), "
                   f"retry {attempt}/{attempts - 1} in {wait:.0f}s", flush=True)
             time.sleep(wait)
