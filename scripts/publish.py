@@ -216,9 +216,9 @@ def main() -> int:
                 if fnmatch.fnmatch(item.path, pattern) or item.path == pattern:
                     victims.append(item.path)
         if victims:
-            for i in range(0, len(victims), 500):
+            for i in range(0, len(victims), 2000):
                 commit_with_retry(api, args.repo_id,
-                                  [CommitOperationDelete(p) for p in victims[i:i + 500]],
+                                  [CommitOperationDelete(p) for p in victims[i:i + 2000]],
                                   "Remove legacy layout")
             print(f"deleted {len(victims)} legacy path(s): {victims[:10]}...", flush=True)
         else:

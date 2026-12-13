@@ -187,11 +187,7 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           python src/scripts/publish.py \
-            --delete "index/**" \
-            --delete "shared/**" \
-            --delete "state/**" \
-            --delete "ui/**" \
-            --delete "world/**" \
+            --delete "README.md" \
             --delete "entity/README.md" \
             --delete "entity/bgm.json" \
             --delete "entity/bgm_link.json" \
@@ -208,7 +204,11 @@ jobs:
             --delete "entity/skin_list.json" \
             --delete "entity/voiceline.json" \
             --delete "entity/voicelink.json" \
-            --delete "README.md" \
+            --delete "index/**" \
+            --delete "shared/**" \
+            --delete "state/**" \
+            --delete "ui/**" \
+            --delete "world/**" \
             --message "Remove legacy layout"
 
   indexes:
